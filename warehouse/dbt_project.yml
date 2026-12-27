@@ -1,0 +1,11 @@
+name: retainiq
+version: "1.0"
+profile: retainiq
+model-paths: [models]
+models:
+  retainiq:
+    staging:
+      +materialized: view
+      +schema: staging
+    marts:
+      +materialized: table

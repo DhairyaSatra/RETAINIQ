@@ -1,0 +1,42 @@
+{
+  "mens": {
+    "customers": 42613,
+    "visit_uplift_everyone": 0.0766,
+    "logistic": {
+      "qini": 0.00096,
+      "qini_95ci": [
+        -0.00101,
+        0.00302
+      ],
+      "visit_uplift_top30": 0.0828
+    },
+    "xgboost": {
+      "qini": 0.00182,
+      "qini_95ci": [
+        -0.00016,
+        0.00366
+      ],
+      "visit_uplift_top30": 0.0907
+    }
+  },
+  "womens": {
+    "customers": 42693,
+    "visit_uplift_everyone": 0.0452,
+    "logistic": {
+      "qini": 0.00783,
+      "qini_95ci": [
+        0.00594,
+        0.00975
+      ],
+      "visit_uplift_top30": 0.0749
+    },
+    "xgboost": {
+      "qini": 0.00732,
+      "qini_95ci": [
+        0.00549,
+        0.00909
+      ],
+      "visit_uplift_top30": 0.0714
+    }
+  }
+}

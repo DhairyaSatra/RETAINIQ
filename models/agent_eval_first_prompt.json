@@ -1,0 +1,43 @@
+{
+  "model": "qwen2.5:7b-instruct",
+  "dev": {
+    "correct": 16,
+    "total": 20,
+    "data": "13/17",
+    "refuse": "3/3",
+    "seconds_per_question": 4.9
+  },
+  "dev_failures": [
+    {
+      "question": "Which contract type has the highest churn rate, and what is that rate?",
+      "sql": "SELECT contract, churn_rate FROM analytics.segment_profiles WHERE contract IS NOT NULL AND contract IN ('Month-to-month', 'One year', 'Two year') GROUP BY contract, churn_rate ORDER BY churn_rate DESC LIMIT 1;",
+      "error": "column \"contract\" does not exist\nLINE 1: SELECT contract, churn_rate FROM analytics.segment_profiles ...\n               ^",
+      "answer": "I couldn't run a query for that: column \"contract\" does not exist"
+    },
+    {
+      "question": "What is the churn rate for each internet service type?",
+      "sql": "SELECT internet_service, AVG(sp.churn_rate) AS churn_rate FROM analytics.customer_segments cs JOIN analytics.segment_profiles sp ON cs.segment_id = sp.segment_id GROUP BY internet_service;",
+      "error": "column \"internet_service\" does not exist\nLINE 1: SELECT internet_service, AVG(sp.churn_rate) AS churn_rate FR...\n               ^",
+      "answer": "I couldn't run a query for that: column \"internet_service\" does not exist"
+    },
+    {
+      "question": "How many customers in the e-mail experiment were in the control group?",
+      "sql": null,
+      "error": null,
+      "answer": "I can't answer that from this data. The email_experiment table does not contain a direct indication of which customers were in the control group. The arm column only specifies the treatment groups ('Mens E-Mail', 'Womens E-Mail', 'No E-Mail'), but it does not provide information on the control group."
+    },
+    {
+      "question": "What is the website visit rate for each arm of the e-mail experiment?",
+      "sql": null,
+      "error": null,
+      "answer": "I can't answer that from this data. The provided tables do not contain any information about website visits or the actual visit rates for each arm of the e-mail experiment. The `email_experiment` table contains information about whether a customer visited the website (`visited` column) but does not provide the rate or percentage of visits for each arm."
+    }
+  ],
+  "test": {
+    "correct": 13,
+    "total": 20,
+    "data": "8/15",
+    "refuse": "5/5",
+    "seconds_per_question": 8.8
+  }
+}

@@ -1,0 +1,10 @@
+pandas==3.*
+scikit-learn==1.*
+xgboost==3.*
+optuna==4.*
+psycopg[binary]==3.*
+dbt-core==1.12.*
+dbt-postgres==1.*
+pytest
+langgraph==1.*
+ollama

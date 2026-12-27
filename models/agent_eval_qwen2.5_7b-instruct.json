@@ -1,0 +1,17 @@
+{
+  "model": "qwen2.5:7b-instruct",
+  "dev": {
+    "correct": 20,
+    "total": 20,
+    "data": "17/17",
+    "refuse": "3/3"
+  },
+  "dev_failures": [],
+  "test": {
+    "correct": 16,
+    "total": 20,
+    "data": "11/15",
+    "refuse": "5/5"
+  },
+  "seconds": 235
+}

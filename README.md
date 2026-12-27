@@ -1,129 +1,79 @@
-# RetainIQ — Agentic Customer Retention Intelligence Platform
+# RetainIQ: customer retention analytics with a question-answering agent
 
-> **Framing note:** "RetainIQ" is an internal codename for a *hypothetical* company. This is a personal portfolio project, not a real shipped product or the work of any employer.
+> **Framing note:** "RetainIQ" is a codename for a *hypothetical* company. This is a personal portfolio project, not a shipped product or the work of any employer.
 
-**Status:** 🚧 Planning / pre-build. No modules are implemented yet, and no results are reported yet (see [Results policy](#results-policy)).
+Ask a question in plain English and get an answer computed from the database. Behind it are a churn model, customer segments and an uplift model, all built on real public data.
 
----
+**Status:** runs locally end to end. See [Not built yet](#not-built-yet).
 
-## What it is
+## Results
 
-A subscription/e-commerce business wants to know:
+Every number comes from a file in [`models/`](models/), written by the code in this repo.
 
-1. **Who** is about to churn,
-2. **Why** they are churning,
-3. **What** actually works to retain them, and
-4. whether a non-technical stakeholder can **just ask** the system a question and get a grounded answer.
+**Churn** (7,043 customers, 26.5% churned, 1,409 held out)
 
-RetainIQ answers these questions with a **classical-ML core** (churn, segmentation, anomaly detection, forecasting, causal uplift) wrapped in an **agentic layer**. The agentic layer takes natural-language questions, gives answers grounded in retrieved documents (RAG), and drafts an executive memo. Everything runs on real public data, with guardrails that stop the agent from making things up.
+| Model | ROC-AUC | PR-AUC | Brier |
+|---|---|---|---|
+| XGBoost, tuned with Optuna (50 trials) | 0.849 | 0.672 | 0.134 |
+| Logistic regression baseline | 0.843 | 0.661 | 0.137 |
 
-## Datasets
+Boosting is only slightly better than the simple baseline here.
 
-| Dataset | Source | Used for |
-|---|---|---|
-| Telco Customer Churn | IBM / Kaggle | Churn model, segmentation, anomaly detection |
-| Marketing A/B Testing | Kaggle (ad-exposed vs. control group, real conversion outcomes) | Causal inference / uplift modeling |
+**Uplift** (randomised e-mail experiment, outcome: website visit, out-of-fold T-learner with logistic regression)
 
-The Telco dataset has no treatment/control structure, so it is **not** used for causal claims. The A/B dataset is used because it has a real control group. No treatment effects are simulated or fabricated anywhere in this project.
+| Campaign | Uplift, everyone | Uplift, top 30% by model | Qini per treated customer (95% CI) |
+|---|---|---|---|
+| Women's | +4.5 points | +7.5 points | 0.0078 (0.0059 to 0.0098) |
+| Men's | +7.7 points | +8.3 points | 0.0010 (-0.0010 to 0.0030) |
 
-## Architecture at a glance
+Targeting helps the women's campaign. For the men's campaign the model is not reliably better than picking customers at random.
 
-```
-             ┌─────────────────────────────────────────────┐
-  User  ───▶ │  FastAPI  ──▶  LangGraph Supervisor Agent    │
-             │                 ├─ Data Agent (text-to-SQL)  │──▶ Postgres marts (read-only)
-             │                 ├─ Insights Agent (RAG)      │──▶ Milvus + Qwen2.5-3B
-             │                 ├─ Strategy Agent            │──▶ Churn / segment / uplift models
-             │                 └─ Report Agent (exec memo)  │
-             └─────────────────────────────────────────────┘
-  BigQuery (raw) ──dbt──▶ marts ──sync──▶ Postgres ──▶ ML models, BI dashboards, Excel
-```
+**Agent** (`qwen2.5:7b-instruct` running locally)
 
-## Tech stack
-
-| Layer | Choice |
+| Questions | Correct |
 |---|---|
-| Warehouse | BigQuery Sandbox |
-| Transformations | dbt-core |
-| Serving datastore | PostgreSQL |
-| Classical ML | XGBoost / LightGBM, scikit-learn, Optuna |
-| Forecasting | Prophet or statsmodels SARIMA |
-| Causal inference | EconML or CausalML (uplift modeling) |
-| LLM | Qwen2.5-3B-Instruct |
-| Fine-tuning | LoRA / PEFT, 4-bit (bitsandbytes), Colab/Kaggle T4 |
-| LLM serving | llama.cpp (GGUF) or vLLM |
-| Agent orchestration | LangGraph |
-| Vector DB | Milvus |
-| API | FastAPI |
-| Containers / orchestration | Docker Compose, minikube |
-| CI/CD | GitHub Actions |
-| Monitoring | Evidently AI (drift), Prometheus + Grafana (service metrics) |
-| BI | Power BI Desktop or Tableau Public; Excel |
+| Dev set, used to tune the prompt | 20/20 |
+| Held-out set | 16/20 (data questions 11/15, refusals 5/5) |
 
-## Modules
+With the first prompt it scored 16/20 on dev and 13/20 held out. The score checks the data each query returns, not the wording of the answer. Twenty questions is a small test, so treat it as a rough estimate.
 
-| # | Module | Summary |
+## How it works
+
+```
+raw CSVs -> Postgres (raw) -> dbt (staging -> analytics) -> models -> analytics tables
+                                                                          |
+question -> route (answer or refuse) -> write SQL -> run SQL -> answer <--+
+                                            ^___________| retry once on error
+```
+
+- **Safety is enforced by the database.** The agent connects as a role that can only `SELECT` from the `analytics` schema, one statement at a time, with a 5-second limit. [`tests/test_sql_guard.py`](tests/test_sql_guard.py) tries 12 ways around it.
+- **The two datasets are never combined.** They describe different people, so the agent is told not to predict e-mail uplift for a telecom customer.
+
+## Data
+
+| Dataset | Rows | Used for |
 |---|---|---|
-| 1 | **Warehouse & Transformation** | Load datasets into BigQuery; dbt staging → intermediate → marts; sync marts to Postgres. |
-| 2 | **Classical ML Core** | Churn model (boosting + Optuna, stratified CV, ROC-AUC, calibration); RFM segmentation; Isolation Forest anomaly detection; Prophet/SARIMA forecasting; versioned model registry. |
-| 3 | **Causal Inference** | Uplift modeling on the A/B dataset; heterogeneous treatment effects by segment; exposed to the agent as a tool. |
-| 4 | **Agentic Layer (LangGraph)** | Supervisor + Data / Insights / Strategy / Report agents. Text-to-SQL is schema-validated and read-only; writes and DDL are blocked at the connection level. Includes an agent eval set that scores groundedness and correctness. |
-| 5 | **RAG** | Sentence-transformer embeddings in Milvus → top-k retrieval → Qwen2.5-3B generation, with an abstention path when the retrieved context is not enough. |
-| 6 | **Fine-Tuning** | LoRA/PEFT fine-tune of Qwen2.5-3B for churn-driver explanations or retention copy; outputs compared before and after fine-tuning on a held-out prompt set. |
-| 7 | **Serving & Inference Optimization** | llama.cpp or vLLM serving; tokens/sec, memory, and latency benchmarked across quantization levels. |
-| 8 | **MLOps & Deployment** | Docker Compose, minikube manifests, GitHub Actions (lint → test → build → push → deploy), Evidently + Grafana/Prometheus monitoring. |
-| 9 | **BI & Spreadsheet Layer** | Power BI/Tableau dashboard over the marts; Excel workbook with pivot tables and a what-if model. |
+| [IBM Telco Customer Churn](https://github.com/IBM/telco-customer-churn-on-icp4d) | 7,043 | Churn, segments, billing anomalies |
+| [Hillstrom MineThatData e-mail experiment](https://blog.minethatdata.com/2008/03/minethatdata-e-mail-analytics-and-data.html) | 64,000 | Uplift |
 
-## Planned repo structure
+The Telco data has no dates, so there is no forecasting.
 
-```
-retainiq/
-├── warehouse/          # dbt project (staging → intermediate → marts)
-├── ml/
-│   ├── churn/          # boosting model + Optuna tuning
-│   ├── segmentation/
-│   ├── anomaly/
-│   ├── forecasting/
-│   └── causal/         # uplift modeling
-├── agents/
-│   ├── graph.py        # LangGraph supervisor + sub-agents
-│   ├── tools/          # tool schemas (SQL, model calls, RAG retrieval)
-│   └── evals/          # agent eval harness
-├── rag/
-│   ├── embed_index.py  # Milvus indexing
-│   └── generate.py     # retrieval + generation loop
-├── finetune/
-│   ├── lora_train.py
-│   └── eval_before_after.py
-├── serving/
-│   ├── api/            # FastAPI app
-│   └── llm_server/     # llama.cpp / vLLM config + benchmarks
-├── infra/
-│   ├── docker-compose.yml
-│   ├── k8s/            # minikube manifests
-│   └── .github/workflows/
-├── monitoring/         # Evidently + Grafana/Prometheus configs
-└── bi/                 # Power BI / Tableau files, Excel workbook
+## Run it
+
+Needs macOS with Homebrew, Python 3.12, `brew install postgresql@17 libomp`, and [Ollama](https://ollama.com) with `ollama pull qwen2.5:7b-instruct`.
+
+```bash
+make setup
+make all      # database, data, dbt models and tests, training, tests
+make eval     # score the agent, about 4 minutes on an M4
+.venv/bin/python -m agents.graph "Which contract type churns most?"
 ```
 
-## Roadmap
+## Known limits
 
-- [ ] **Phase 1 — Foundation:** Module 1
-- [ ] **Phase 2 — Classical ML core:** Modules 2 & 3
-- [ ] **Phase 3 — Agentic layer:** Modules 4 & 5
-- [ ] **Phase 4 — Fine-tuning:** Module 6
-- [ ] **Phase 5 — Serving & MLOps:** Modules 7 & 8
-- [ ] **Phase 6 — BI layer:** Module 9
+- The local Postgres has no passwords. Add them before running it anywhere other people can reach.
+- Billing anomalies have no labels, so their accuracy is unknown. Treat them as a list to review.
 
-The phases set the build order. They are not deadlines, and quality comes before speed.
+## Not built yet
 
-## Open decisions
-
-- LangGraph topology: how many hops, and when the supervisor stops or loops again.
-- Fine-tuning eval set: hand-written, or drawn from held-out real examples.
-- llama.cpp vs. vLLM: to be decided at Module 7, based on the free-tier compute available then.
-- minikube: run locally, or in a free cloud shell / Codespaces.
-
-## Results policy
-
-**No number is reported in this repo unless it can be traced to an actual run, log, or saved output.** If a metric can't be reproduced, the technique can still be described, but the number is left out.
+Web API and live link, BigQuery, document search (RAG), fine-tuning, serving benchmarks, Docker and CI, monitoring, dashboard.

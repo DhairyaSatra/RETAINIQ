@@ -1,0 +1,43 @@
+{
+  "silhouette_by_k": {
+    "3": 0.3968,
+    "4": 0.404,
+    "5": 0.364,
+    "6": 0.3704
+  },
+  "chosen_k": 4,
+  "profiles": [
+    {
+      "segment_id": 0,
+      "customers": 1003,
+      "tenure_months": 54.189,
+      "monthly_charges": 31.601,
+      "addon_count": 0.568,
+      "churn_rate": 0.044
+    },
+    {
+      "segment_id": 1,
+      "customers": 2164,
+      "tenure_months": 56.866,
+      "monthly_charges": 90.537,
+      "addon_count": 4.156,
+      "churn_rate": 0.155
+    },
+    {
+      "segment_id": 2,
+      "customers": 1505,
+      "tenure_months": 9.934,
+      "monthly_charges": 29.624,
+      "addon_count": 0.3,
+      "churn_rate": 0.244
+    },
+    {
+      "segment_id": 3,
+      "customers": 2371,
+      "tenure_months": 15.027,
+      "monthly_charges": 77.568,
+      "addon_count": 1.83,
+      "churn_rate": 0.474
+    }
+  ]
+}

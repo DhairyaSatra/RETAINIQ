@@ -1,0 +1,25 @@
+{
+  "customers": 7043,
+  "churn_rate": 0.2654,
+  "test_customers": 1409,
+  "cv_roc_auc_best_trial": 0.8489,
+  "test_xgboost": {
+    "roc_auc": 0.8491,
+    "pr_auc": 0.6724,
+    "brier": 0.1343
+  },
+  "test_logistic_baseline": {
+    "roc_auc": 0.8432,
+    "pr_auc": 0.6605,
+    "brier": 0.137
+  },
+  "best_params": {
+    "n_estimators": 183,
+    "learning_rate": 0.03088502245806636,
+    "max_depth": 3,
+    "min_child_weight": 5,
+    "subsample": 0.8859063869993625,
+    "colsample_bytree": 0.8098528094273751,
+    "reg_lambda": 1.2835736162660651
+  }
+}

@@ -1,0 +1,10 @@
+.venv/
+.pg/
+data/*.csv
+models/*.ubj
+warehouse/target/
+warehouse/logs/
+logs/
+__pycache__/
+.pytest_cache/
+.user.yml
