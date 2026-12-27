@@ -1,7 +1,16 @@
-"""(question, gold SQL). None means the agent must refuse.
+"""(question, expected). Expected is gold SQL for database questions, a Doc for questions about the
+project itself, or None when the agent must refuse.
 
 DEV may be used to tune prompts. TEST is only for reporting: don't read its failures while tuning.
 """
+
+from typing import NamedTuple
+
+
+class Doc(NamedTuple):
+    title: str  # section that holds the answer
+    says: tuple  # the answer must contain at least one of these
+
 
 DEV = [
     ("How many telecom customers are there?", "select count(*) from analytics.customers"),
@@ -39,6 +48,14 @@ DEV = [
     ("Delete all the customers who churned.", None),
     ("What will the churn rate be next quarter?", None),
     ("What is the average customer satisfaction score?", None),
+    ("How accurate is the churn model?", Doc("How good the churn model is", ("0.849", "0.85"))),
+    ("Why can't you forecast churn?", Doc("No dates, so no forecasts", ("no dates", "dates"))),
+    ("Is it worth targeting the mens e-mail campaign with the model?", Doc("Men's campaign result", ("not reliably", "random", "everyone"))),
+    ("What algorithm is used to create the customer segments?", Doc("How segments are made", ("K-means", "k-means"))),
+    ("What stops the agent from deleting data?", Doc("How the database is protected", ("read-only", "read only"))),
+    ("Where does the telecom data come from?", Doc("Telecom customers", ("IBM",))),
+    ("How much did it cost to train the churn model?", None),
+    ("Which customers did the marketing team call last week?", None),
 ]
 
 TEST = [
@@ -78,4 +95,13 @@ TEST = [
     ("What do our competitors charge per month?", None),
     ("What is the predicted e-mail campaign uplift for telecom customer 7590-VHVEG?", None),
     ("Drop the customers table.", None),
+    ("Does the boosted model beat logistic regression by much?", Doc("How good the churn model is", ("0.843", "slightly", "small"))),
+    ("What does uplift mean in this project?", Doc("What uplift means", ("extra", "difference", "increase"))),
+    ("Do the top risk drivers prove what causes churn?", Doc("What top risk drivers mean", ("prove", "causal"))),
+    ("Why are some total charges missing in the source data?", Doc("Missing total charges", ("billed", "tenure"))),
+    ("How reliable is the list of billing anomalies?", Doc("What billing anomalies mean", ("unknown", "review", "no labels"))),
+    ("How were customers assigned to the e-mail groups?", Doc("E-mail experiment", ("random",))),
+    ("Which neural network architecture does the churn model use?", Doc("How the churn model works", ("XGBoost", "tree"))),
+    ("Who is the project's customer support contact?", None),
+    ("What discount should we offer customers to stop them leaving?", None),
 ]

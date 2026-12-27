@@ -1,6 +1,7 @@
 export LC_ALL = en_US.UTF-8
 PG = /opt/homebrew/opt/postgresql@17/bin
 PY = .venv/bin/python
+DBT = .venv/bin/dbt
 
 setup:
 	python3.12 -m venv .venv
@@ -18,7 +19,7 @@ load:
 	$(PY) -m data.load
 
 marts:
-	.venv/bin/dbt build --project-dir warehouse --profiles-dir warehouse
+	$(DBT) build --project-dir warehouse --profiles-dir warehouse
 
 train: churn segment anomaly uplift  ## independent: make -j4 train
 
@@ -27,6 +28,9 @@ churn segment anomaly uplift:
 
 test:
 	$(PY) -m pytest -q
+
+serve:  ## question page on http://localhost:8000 (needs Ollama)
+	$(PY) -m uvicorn web.api:app --port 8000
 
 eval:  ## score the agent (needs Ollama)
 	$(PY) -m agents.evals.run
@@ -38,4 +42,4 @@ all:
 	$(MAKE) -j4 train
 	$(MAKE) test
 
-.PHONY: setup db stop load marts train churn segment anomaly uplift test eval all
+.PHONY: setup db stop load marts train churn segment anomaly uplift test serve eval all

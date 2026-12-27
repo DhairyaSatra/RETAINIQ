@@ -1,0 +1,10 @@
+.git
+.venv
+.pg
+.env
+.pytest_cache
+**/__pycache__
+data/*.csv
+models/*.ubj
+warehouse/target
+warehouse/logs

@@ -3,8 +3,8 @@ retainiq:
   outputs:
     local:
       type: postgres
-      host: localhost
-      port: 5433
+      host: "{{ env_var('PGHOST', 'localhost') }}"
+      port: "{{ env_var('PGPORT', '5433') | as_number }}"
       user: postgres
       password: ""
       dbname: retainiq

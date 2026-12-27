@@ -1,15 +1,18 @@
-"""LangGraph agent: route -> write SQL -> run it (retry once on error) -> answer.
+"""LangGraph agent. Routes a question to the database (write SQL, run it, retry once), to the project
+documents, or to a refusal.
 
     python -m agents.graph "Which contract type churns most?"
 """
 import json
 import sys
+from functools import lru_cache
 from typing import TypedDict
 
 import ollama
 import psycopg
 from langgraph.graph import END, START, StateGraph
 
+from agents.docs_search import search, sections
 from agents.sql import run_query, schema_description
 
 MODEL = "qwen2.5:7b-instruct"
@@ -27,6 +30,9 @@ NOTES = """Data notes:
 
 class State(TypedDict, total=False):
     question: str
+    route: str
+    refused: bool
+    sources: list
     schema: str
     sql: str
     result: dict
@@ -46,21 +52,49 @@ def chat(system: str, user: str, fields: dict) -> dict:
     return json.loads(response.message.content)
 
 
+def refuse(reason: str) -> State:
+    return {"refused": True, "sql": "", "answer": f"I can't answer that. {reason}"}
+
+
 def route(state: State) -> State:
     schema = schema_description()
     out = chat(
-        f"Tables:\n{schema}\n{NOTES}\n\n"
-        "Decide whether a question can be answered by querying these tables. Answer 'data' if a SELECT query can answer it. Counts, rates, fractions and averages computed from the "
-        "columns count as answerable. Answer 'refuse' if the data does not contain it, "
-        "or if it asks to change or delete anything. In 'reason', first name the table and columns that would "
-        "answer it, if any.",
+        f"Tables:\n{schema}\n{NOTES}\n\nProject document sections:\n{doc_titles()}\n\n"
+        "Choose how to answer the question.\n"
+        "- 'data': a SELECT query on the tables gives the answer as a number, a name or a list. Counts, rates, "
+        "fractions, averages, and which group is highest or lowest are all 'data'.\n"
+        "- 'docs': it asks why, how something works, what a term means, who made the data or where it comes from, "
+        "whether a model is good or worth using, or what protects the system, and a document section covers it.\n"
+        "- 'refuse': neither covers it, or it asks to change or delete data.\n"
+        "In 'reason', name in under 20 words the table and columns, or the section title, that would answer it, "
+        "if any.",
         state["question"],
         # reason comes first so the model works it out before committing to a route
-        {"reason": {"type": "string"}, "route": {"type": "string", "enum": ["data", "refuse"]}},
+        {"reason": {"type": "string"}, "route": {"type": "string", "enum": ["data", "docs", "refuse"]}},
     )
     if out["route"] == "refuse":
-        return {"schema": schema, "answer": f"I can't answer that from this data. {out['reason']}"}
-    return {"schema": schema, "attempts": 0, "error": ""}
+        return {"route": "refuse", **refuse("The tables and project documents don't cover it, or it would change data.")}
+    return {"route": out["route"], "schema": schema, "attempts": 0, "error": ""}
+
+
+def doc_titles() -> str:
+    return "\n".join(f"- {s['title']}" for s in sections())
+
+
+def answer_from_docs(state: State) -> State:
+    found = search(state["question"])
+    text = "\n\n".join(f"[{s['title']}]\n{s['text']}" for s in found)
+    out = chat(
+        "Answer the question in one or two full sentences using only the sections below. Then set 'answered' to "
+        "'yes' if your explanation came from the sections, or 'no' if they do not contain it "
+        "or the user is asking for an action instead of information.",
+        f"{text}\n\nQuestion: {state['question']}",
+        # calling it "explanation" stops the model from replying with a bare "No"
+        {"explanation": {"type": "string"}, "answered": {"type": "string", "enum": ["yes", "no"]}},
+    )
+    if out["answered"] == "no":
+        return refuse("The project documents don't say.")
+    return {"sql": "", "answer": out["explanation"], "sources": [{"source": s["source"], "title": s["title"]} for s in found]}
 
 
 def write_sql(state: State) -> State:
@@ -97,13 +131,18 @@ def answer(state: State) -> State:
     return {"answer": out["answer"]}
 
 
+@lru_cache(maxsize=1)
 def build():
     graph = StateGraph(State)
-    for node in (route, write_sql, run_sql, answer):
+    for node in (route, answer_from_docs, write_sql, run_sql, answer):
         graph.add_node(node.__name__, node)
     graph.add_edge(START, "route")
-    graph.add_conditional_edges("route", lambda s: END if s.get("answer") else "write_sql", [END, "write_sql"])
-    graph.add_edge("write_sql", "run_sql")
+    graph.add_conditional_edges("route", lambda s: s["route"],
+                                {"data": "write_sql", "docs": "answer_from_docs", "refuse": END})
+    graph.add_edge("answer_from_docs", END)
+    # a query that reads no table is the model making up a value, so look in the documents instead
+    graph.add_conditional_edges("write_sql", lambda s: "run_sql" if "analytics." in s["sql"].lower() else "answer_from_docs",
+                                ["run_sql", "answer_from_docs"])
     graph.add_conditional_edges(
         "run_sql", lambda s: "write_sql" if s["error"] and s["attempts"] < ATTEMPTS else "answer",
         ["write_sql", "answer"])

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RetainIQ</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5dae1, #39414d); --soft: light-dark(#f4f6f8, #1d232b);
+          --muted: light-dark(#56606e, #a3adba); --accent: light-dark(#0b5cad, #7db8f5); }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem;
+         background: light-dark(#fff, #14181d); color: light-dark(#1a2029, #e8ecf1); }
+  h1 { font-size: 1.6rem; margin: 0; }
+  p.about { color: var(--muted); margin: .25rem 0 1.75rem; }
+  form { display: flex; gap: .5rem; }
+  input { flex: 1; min-width: 0; font: inherit; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; }
+  form button { padding: .65rem 1.2rem; border: 0; background: var(--accent); color: light-dark(#fff, #10161d); font-weight: 600; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ul { list-style: none; margin: 1rem 0 0; padding: 0; }
+  li button { border: 0; background: none; padding: .2rem 0; color: var(--accent); text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+  #out { margin-top: 2rem; }
+  #answer { font-size: 1.15rem; margin: 0 0 1rem; }
+  .scroll { overflow-x: auto; max-height: 22rem; margin-bottom: 1rem; }
+  table { border-collapse: collapse; font-size: .92rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .35rem 1.2rem .35rem 0; border-bottom: 1px solid var(--line); }
+  pre { background: var(--soft); padding: .8rem; border-radius: 6px; overflow-x: auto; font-size: .88rem; white-space: pre-wrap; }
+  .note { color: var(--muted); font-size: .92rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>RetainIQ</h1>
+  <p class="about">Ask about 7,043 telecom customers, an e-mail experiment, or how the models work.</p>
+  <form>
+    <input name="question" aria-label="Your question" placeholder="Ask a question" minlength="3" maxlength="300" required autocomplete="off">
+    <button>Ask</button>
+  </form>
+  <ul id="examples"></ul>
+  <section id="out" aria-live="polite"></section>
+</main>
+<script>
+const form = document.querySelector("form"), out = document.querySelector("#out"), button = form.querySelector("button");
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text ?? "" }, props);
+const show = v => v === null ? "" : typeof v === "number" && !Number.isInteger(v) ? +v.toFixed(4) : String(v);
+
+for (const q of ["Which contract type churns most?", "Which segment has the highest churn rate?",
+                 "How accurate is the churn model?", "What will the churn rate be next quarter?"]) {
+  const li = el("li"), b = el("button", q, { type: "button" });
+  b.onclick = () => { if (!button.disabled) { form.question.value = q; form.requestSubmit(); } };
+  li.append(b); document.querySelector("#examples").append(li);
+}
+
+form.onsubmit = async event => {
+  event.preventDefault();
+  button.disabled = true;
+  out.replaceChildren(el("p", "Working on it. This takes a few seconds.", { className: "note" }));
+  try {
+    const response = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify({ question: form.question.value }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "That question can't be sent. Use 3 to 300 characters.");
+    render(data);
+  } catch (error) {
+    out.replaceChildren(el("p", error instanceof TypeError ? "Can't reach the server. Check that it is running." : error.message));
+  } finally { button.disabled = false; }
+};
+
+function render(data) {
+  out.replaceChildren(el("p", data.answer, { id: "answer" }));
+  if (data.rows.length) {
+    const table = el("table"), head = table.createTHead().insertRow(), body = table.createTBody();
+    data.columns.forEach(c => head.append(el("th", c.replaceAll("_", " "), { scope: "col" })));
+    data.rows.forEach(r => { const tr = body.insertRow(); r.forEach(v => tr.append(el("td", show(v)))); });
+    const box = el("div", "", { className: "scroll", tabIndex: 0 }); box.append(table); out.append(box);
+    if (data.truncated) out.append(el("p", `Showing the first ${data.rows.length} rows.`, { className: "note" }));
+  }
+  if (data.sql) { const d = el("details"); d.append(el("summary", "SQL that was run"), el("pre", data.sql)); out.append(d); }
+  if (data.sources.length) out.append(el("p", "Sections searched: " + data.sources.map(s => s.title).join("; "), { className: "note" }));
+}
+</script>
+</body>
+</html>

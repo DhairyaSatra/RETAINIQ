@@ -1,13 +1,15 @@
 """Database helpers shared by the loader and the models."""
 import io
 import json
+import os
 import pathlib
 
 import pandas as pd
 import psycopg
 
 ROOT = pathlib.Path(__file__).parent
-ADMIN_DSN = "host=localhost port=5433 dbname=retainiq user=postgres"
+HOST, PORT = os.environ.get("PGHOST", "localhost"), os.environ.get("PGPORT", "5433")
+ADMIN_DSN = f"host={HOST} port={PORT} dbname=retainiq user=postgres"
 
 
 def read(sql: str) -> pd.DataFrame:

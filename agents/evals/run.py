@@ -1,9 +1,12 @@
 """Score the agent: do its query results match the gold results, and does it refuse when it should?
 
-    python -m agents.evals.run [ollama-model]
+    python -m agents.evals.run          both sets, saved to models/
+    python -m agents.evals.run --dev    dev set only, for tuning (faster, not saved)
 
-Scores the data the query returns, not the wording of the answer.
+Database questions are scored on the data the query returns. Document questions must use the right
+section and state the key fact.
 """
+import json
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import psycopg
 
 from agents import graph
-from agents.evals.questions import DEV, TEST
+from agents.evals.questions import DEV, TEST, Doc
 from agents.sql import run_query
 from common import save_metrics
 
@@ -49,22 +52,25 @@ def matches(gold_rows, rows) -> bool:
 
 
 def score(questions) -> tuple[dict, list]:
-    right = {"data": [0, 0], "refuse": [0, 0]}
+    right = {"data": [0, 0], "docs": [0, 0], "refuse": [0, 0]}
     failures = []
     for question, gold in questions:
         try:
             state = graph.ask(question, wording=False)
         except (psycopg.Error, ValueError) as error:  # ValueError: the model returned broken JSON
             state = {"error": str(error)}
-        kind = "refuse" if gold is None else "data"
+        kind = "refuse" if gold is None else "docs" if isinstance(gold, Doc) else "data"
         if gold is None:
-            ok = "answer" in state and "sql" not in state
+            ok = state.get("refused", False)
+        elif kind == "docs":
+            ok = any(s["title"] == gold.title for s in state.get("sources", [])) and any(
+                key.lower() in state["answer"].lower() for key in gold.says)
         else:
             ok = not state.get("error") and "result" in state and matches(run_query(gold)["rows"], state["result"]["rows"])
         right[kind][0] += bool(ok)
         right[kind][1] += 1
         if not ok:
-            failures.append({"question": question, "sql": state.get("sql"), "error": state.get("error"),
+            failures.append({"question": question, "route": state.get("route"), "sql": state.get("sql"), "error": state.get("error"),
                              "answer": state.get("answer")})
     total = sum(r[0] for r in right.values())
     return {"correct": total, "total": len(questions),
@@ -72,7 +78,12 @@ def score(questions) -> tuple[dict, list]:
 
 
 def main() -> None:
-    graph.MODEL = sys.argv[1] if len(sys.argv) > 1 else graph.MODEL
+    if "--dev" in sys.argv:
+        half = len(DEV) // 2
+        with ThreadPoolExecutor(2) as pool:
+            for result, failures in pool.map(score, (DEV[:half], DEV[half:])):
+                print(json.dumps({**result, "failures": failures}, indent=1))
+        return
     report = {"model": graph.MODEL}
     start = time.time()
     with ThreadPoolExecutor(2) as pool:

@@ -2,7 +2,7 @@
 
 > **Framing note:** "RetainIQ" is a codename for a *hypothetical* company. This is a personal portfolio project, not a shipped product or the work of any employer.
 
-Ask a question in plain English and get an answer computed from the database. Behind it are a churn model, customer segments and an uplift model, all built on real public data.
+Ask a question in plain English and get an answer computed from the database, or from the project's own documents. Behind it are a churn model, customer segments and an uplift model, all built on real public data.
 
 **Status:** runs locally end to end. See [Not built yet](#not-built-yet).
 
@@ -32,21 +32,24 @@ Targeting helps the women's campaign. For the men's campaign the model is not re
 
 | Questions | Correct |
 |---|---|
-| Dev set, used to tune the prompt | 20/20 |
-| Held-out set | 16/20 (data questions 11/15, refusals 5/5) |
+| Dev set, used to tune the prompt | 28/28 |
+| Held-out set | 23/29 (database 12/15, documents 5/7, refusals 6/7) |
 
-With the first prompt it scored 16/20 on dev and 13/20 held out. The score checks the data each query returns, not the wording of the answer. Twenty questions is a small test, so treat it as a rough estimate.
+Database answers are scored on the data the query returns. Document answers must use the right section and state the key fact. Twenty-nine questions is a small test, so treat it as a rough estimate. An earlier version without document search scored 16/20 held out, on 20 of these questions.
 
 ## How it works
 
 ```
 raw CSVs -> Postgres (raw) -> dbt (staging -> analytics) -> models -> analytics tables
                                                                           |
-question -> route (answer or refuse) -> write SQL -> run SQL -> answer <--+
-                                            ^___________| retry once on error
+question -> route -+-> write SQL -> run SQL -> answer <-------------------+
+                   |       ^___________| retry once on error
+                   +-> search documents -> answer, or "the documents don't say"
+                   +-> refuse
 ```
 
 - **Safety is enforced by the database.** The agent connects as a role that can only `SELECT` from the `analytics` schema, one statement at a time, with a 5-second limit. [`tests/test_sql_guard.py`](tests/test_sql_guard.py) tries 12 ways around it.
+- **Document search is small on purpose.** The 19 sections in [`docs/`](docs/) are embedded with `bge-small-en-v1.5` and kept in memory. The agent must say whether the sections contain the answer, and refuses when they don't.
 - **The two datasets are never combined.** They describe different people, so the agent is told not to predict e-mail uplift for a telecom customer.
 
 ## Data
@@ -65,15 +68,23 @@ Needs macOS with Homebrew, Python 3.12, `brew install postgresql@17 libomp`, and
 ```bash
 make setup
 make all      # database, data, dbt models and tests, training, tests
-make eval     # score the agent, about 4 minutes on an M4
+make eval     # score the agent, about 6 minutes on an M4
+make serve    # question page on http://localhost:8000
 .venv/bin/python -m agents.graph "Which contract type churns most?"
+```
+
+Or with Docker (the full setup is not tested yet), keeping Ollama on the host so it can use the GPU:
+
+```bash
+docker compose run --rm setup   # once: load data, train models
+docker compose up app           # then open http://localhost:8000
 ```
 
 ## Known limits
 
-- The local Postgres has no passwords. Add them before running it anywhere other people can reach.
+- The database has no passwords, and the web page has no login or rate limit. Add them before running it anywhere other people can reach.
 - Billing anomalies have no labels, so their accuracy is unknown. Treat them as a list to review.
 
 ## Not built yet
 
-Web API and live link, BigQuery, document search (RAG), fine-tuning, serving benchmarks, Docker and CI, monitoring, dashboard.
+Live link, BigQuery, fine-tuning, serving benchmarks, monitoring, dashboard.

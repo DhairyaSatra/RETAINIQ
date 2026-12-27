@@ -1,0 +1,32 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+
+jobs:
+  test:  # rebuilds everything from the raw data, then runs the tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: postgres:17
+        env: {POSTGRES_DB: retainiq, POSTGRES_HOST_AUTH_METHOD: trust}
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U postgres -d retainiq" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - run: pip install -r requirements.txt
+      - run: make load marts PY=python DBT=dbt
+      - run: make -j4 train PY=python
+      - run: make test PY=python
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target app -t retainiq .
+      - run: docker run --rm retainiq python -c "from agents.docs_search import search; assert search('How are segments made?')[0]['title'] == 'How segments are made'"

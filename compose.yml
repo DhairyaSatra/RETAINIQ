@@ -1,0 +1,31 @@
+# docker compose run --rm setup   (once)
+# docker compose up app           then open http://localhost:8000
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: retainiq
+      POSTGRES_HOST_AUTH_METHOD: trust # no published port: only the other containers can reach it
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -h localhost -U postgres -d retainiq
+      interval: 2s
+      retries: 20
+
+  setup:
+    build: {context: ., target: setup}
+    profiles: [setup]
+    environment: {PGHOST: db, PGPORT: 5432}
+    depends_on: {db: {condition: service_healthy}}
+
+  app:
+    build: {context: ., target: app}
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434} # Ollama runs on the Mac to use its GPU
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: {db: {condition: service_healthy}}
+
+volumes:
+  db:
